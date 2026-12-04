@@ -215,7 +215,7 @@ void abspath(const char *path)
                         }
                         top++;
                         stack[top].fd = child_fd;
-                        strncpy(stack[top].name, comp, NAME_MAX);
+                        snprintf(stack[top].name, NAME_MAX+1, "%s", comp);
                         stack[top].name[NAME_MAX] = '\0';
                         continue;
                 }
