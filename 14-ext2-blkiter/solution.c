@@ -291,6 +291,7 @@ int ext2_blkiter_next(struct ext2_blkiter *i, int *blkno)
 				if (r < 0)
 					return r;
 				i->sp++;
+				continue;
 			}
 
 			*blkno = (int)blk;
@@ -311,6 +312,7 @@ int ext2_blkiter_next(struct ext2_blkiter *i, int *blkno)
 			if (r < 0)
 				return r;
 			i->sp = 1;
+			continue;
 		}
 
 		*blkno = (int)blk;
