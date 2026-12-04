@@ -74,9 +74,9 @@ void abspath(const char *path)
         char left[PATH_MAX * 2];
         size_t plen = strlen(path);
         if (plen >= sizeof(left)) {
-            report_error("/", "", ENAMETOOLONG);
-            close(root_fd);
-            return;
+                close(root_fd);
+                report_error("/", "", ENAMETOOLONG);
+                return;
         }
         memcpy(left, path, plen+1);
 
@@ -177,17 +177,14 @@ void abspath(const char *path)
                         target[tlen] = '\0';
 
                         if (target[0] == '/') {
-                                while (top > 0) {
-                                        close(stack[top].fd);
-                                        top--;
-                                }
+                                while (top > 0)
+                                        close(stack[top--].fd);
                         }
 
-                        char new_left[PATH_MAX * 2];
                         bool need_slash = (*cur && target[tlen - 1] != '/' && *cur != '/');
-                        int nlen = snprintf(new_left, sizeof(new_left), "%s%s%s",
-                                                target, need_slash ? "/" : "", cur);
-                        if (nlen < 0 || (size_t)nlen >= sizeof(new_left) || (size_t)nlen >= sizeof(left)) {
+                        size_t cur_len = strlen(cur);
+                        size_t nlen = (size_t)tlen + (need_slash ? 1 : 0) + cur_len;
+                        if (nlen >= sizeof(left)) {
                                 char parent[PATH_MAX];
                                 build_parent_path(stack, top, parent, sizeof(parent));
                                 cleanup_stack(stack, top);
@@ -195,7 +192,14 @@ void abspath(const char *path)
                                 return;
                         }
 
-                        memcpy(left, new_left, (size_t)nlen + 1);
+                        char new_left[PATH_MAX * 2];
+                        memcpy(new_left, target, (size_t)tlen);
+                        size_t off = (size_t)tlen;
+                        if (need_slash)
+                                new_left[off++] = '/';
+                        memcpy(new_left + off, cur, cur_len + 1);
+
+                        memcpy(left, new_left, nlen + 1);
                         cur = left;
                         continue;
                 }
@@ -227,19 +231,18 @@ void abspath(const char *path)
 
                 char parent[PATH_MAX];
                 build_parent_path(stack, top, parent, sizeof(parent));
-                char result[PATH_MAX * 2];
-                if (top == 0) {
-                        snprintf(result, sizeof(result), "/%s", comp);
-                } else {
-                        snprintf(result, sizeof(result), "%s%s", parent, comp);
-                }
+                size_t parent_len = strlen(parent);
+                size_t comp_len = strlen(comp);
 
                 close(child_fd);
                 cleanup_stack(stack, top);
 
-                if (strlen(result) >= PATH_MAX) {
+                if (parent_len + comp_len >= PATH_MAX) {
                         report_error(parent, comp, ENAMETOOLONG);
                 } else {
+                        char result[PATH_MAX];
+                        memcpy(result, parent, parent_len);
+                        memcpy(result + parent_len, comp, comp_len + 1);
                         report_path(result);
                 }
 
