@@ -25,7 +25,6 @@ int dump_dir(int img, int inode_nr)
         void *buf = fs_xzalloc(block_size);
 
         while ((err = fs_ext2_blkiter_next(iter, &blockno))) {
-                printf("%d\n", blockno); 
                 if ((err = fs_ext2_read_block(fs, blockno, buf))) {
                         goto loop_clear;
                 }
