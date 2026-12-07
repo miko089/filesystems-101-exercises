@@ -41,7 +41,7 @@ int dump_dir(int img, int inode_nr)
 
                         char type = *(char*)(buf_copy+7);
                         int name_size = (int)(*(char*)(buf_copy+6));
-                        char *name = fs_xmalloc(name_size);
+                        char *name = fs_xmalloc(name_size+1);
                         memcpy(name, buf_copy+8, name_size+1);
                         name[name_size] = '\0';
                         report_file(inode, (type == 1) ? 'f' : 'd', name);
