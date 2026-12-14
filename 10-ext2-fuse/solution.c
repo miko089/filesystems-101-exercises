@@ -21,8 +21,10 @@ struct dir_lookup {
 };
 
 struct readdir_ctx {
+	struct fs_ext2_fs *fs;
 	void *buf;
 	fuse_fill_dir_t filler;
+	enum fuse_fill_dir_flags fill_flags;
 };
 
 static int iter_dir(struct fs_ext2_fs *fs, int dir_ino,
@@ -190,6 +192,23 @@ static int read_inode_range(struct fs_ext2_fs *fs, int ino,
 	return r < 0 ? r : (int)copied;
 }
 
+static void fill_stat(struct stat *stbuf, const struct fs_ext2_fs *fs,
+		      int ino, const struct fs_ext2_inode *inode)
+{
+	memset(stbuf, 0, sizeof(*stbuf));
+	stbuf->st_ino = (ino_t)ino;
+	stbuf->st_mode = inode->mode;
+	stbuf->st_nlink = inode->links_count;
+	stbuf->st_uid = inode->uid;
+	stbuf->st_gid = inode->gid;
+	stbuf->st_size = (off_t)inode->size;
+	stbuf->st_blksize = (blksize_t)fs_ext2_block_size(fs);
+	stbuf->st_blocks = (blkcnt_t)inode->blocks;
+	stbuf->st_atime = (time_t)inode->atime;
+	stbuf->st_mtime = (time_t)inode->mtime;
+	stbuf->st_ctime = (time_t)inode->ctime;
+}
+
 static int ext2_getattr(const char *path, struct stat *stbuf,
 			struct fuse_file_info *fi)
 {
@@ -201,18 +220,7 @@ static int ext2_getattr(const char *path, struct stat *stbuf,
 	if (r < 0)
 		return r;
 
-	memset(stbuf, 0, sizeof(*stbuf));
-	stbuf->st_ino = (ino_t)ino;
-	stbuf->st_mode = inode.mode;
-	stbuf->st_nlink = inode.links_count;
-	stbuf->st_uid = inode.uid;
-	stbuf->st_gid = inode.gid;
-	stbuf->st_size = (off_t)inode.size;
-	stbuf->st_blksize = (blksize_t)fs_ext2_block_size(fs);
-	stbuf->st_blocks = (blkcnt_t)inode.blocks;
-	stbuf->st_atime = (time_t)inode.atime;
-	stbuf->st_mtime = (time_t)inode.mtime;
-	stbuf->st_ctime = (time_t)inode.ctime;
+	fill_stat(stbuf, fs, ino, &inode);
 	return 0;
 }
 
@@ -248,12 +256,19 @@ static int ext2_readlink(const char *path, char *buf, size_t size)
 
 static int readdir_cb(uint32_t ino, const char *name, uint8_t name_len, void *arg)
 {
-	(void)ino;
 	struct readdir_ctx *ctx = arg;
+	struct fs_ext2_inode inode;
+	int r = fs_ext2_read_inode(ctx->fs, (int)ino, &inode);
+	if (r < 0)
+		return r;
+
+	struct stat st;
+	fill_stat(&st, ctx->fs, (int)ino, &inode);
+
 	char name_z[256];
 	memcpy(name_z, name, name_len);
 	name_z[name_len] = '\0';
-	return ctx->filler(ctx->buf, name_z, NULL, 0, 0) ? 1 : 0;
+	return ctx->filler(ctx->buf, name_z, &st, 0, ctx->fill_flags) ? 1 : 0;
 }
 
 static int ext2_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
@@ -262,7 +277,6 @@ static int ext2_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
 {
 	(void)offset;
 	(void)fi;
-	(void)flags;
 
 	struct fs_ext2_fs *fs = fuse_get_context()->private_data;
 	int ino;
@@ -273,7 +287,12 @@ static int ext2_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
 	if (!S_ISDIR(inode.mode))
 		return -ENOTDIR;
 
-	struct readdir_ctx ctx = { .buf = buf, .filler = filler };
+	struct readdir_ctx ctx = {
+		.fs = fs,
+		.buf = buf,
+		.filler = filler,
+		.fill_flags = (flags & FUSE_READDIR_PLUS) ? FUSE_FILL_DIR_PLUS : 0,
+	};
 	return iter_dir(fs, ino, readdir_cb, &ctx);
 }
 
