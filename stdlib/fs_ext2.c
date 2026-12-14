@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <string.h>
 #include <unistd.h>
 
 #define EXT2_SUPERBLOCK_OFFSET 1024
@@ -45,6 +46,8 @@ struct blk_frame {
 struct fs_ext2_blkiter {
 	const struct fs_ext2_fs *fs;
 	uint64_t size;
+	uint64_t remaining_blocks;
+	uint64_t zero_run;
 	uint32_t i_block[EXT2_N_BLOCKS];
 	int top_idx;
 	int sp;
@@ -222,7 +225,11 @@ uint32_t fs_ext2_block_size(const struct fs_ext2_fs *fs)
 
 int fs_ext2_read_block(const struct fs_ext2_fs *fs, int blkno, void *buf)
 {
-	if (blkno <= 0)
+	if (blkno == 0) {
+		memset(buf, 0, fs->block_size);
+		return 0;
+	}
+	if (blkno < 0)
 		return -EPROTO;
 
 	uint32_t blk = (uint32_t)blkno;
@@ -282,12 +289,48 @@ int fs_ext2_blkiter_init(struct fs_ext2_blkiter **it, struct fs_ext2_fs *fs, int
 		result->i_block[k] = blk;
 	}
 
+	result->remaining_blocks = (result->size == 0)
+		? 0
+		: (result->size - 1) / fs->block_size + 1;
+
 	*it = result;
 	return 0;
 }
 
+static int emit_zero_run(struct fs_ext2_blkiter *i, int levels, int *blkno)
+{
+	uint64_t count = 1;
+	uint64_t p = i->fs->ptrs_per_block;
+
+	for (int k = 0; k < levels; k++) {
+		if (count >= i->remaining_blocks || count > UINT64_MAX / p) {
+			count = i->remaining_blocks;
+			break;
+		}
+		count *= p;
+	}
+
+	if (count > i->remaining_blocks)
+		count = i->remaining_blocks;
+
+	i->zero_run = count - 1;
+	i->remaining_blocks--;
+	*blkno = 0;
+	return 1;
+}
+
 int fs_ext2_blkiter_next(struct fs_ext2_blkiter *i, int *blkno)
 {
+	if (i->remaining_blocks == 0)
+		return 0;
+
+	if (i->zero_run > 0) {
+		i->zero_run--;
+		i->remaining_blocks--;
+		*blkno = 0;
+		return 1;
+	}
+
 	for (;;) {
 		if (i->sp > 0) {
 			struct blk_frame *f = &i->stack[i->sp - 1];
@@ -298,12 +341,11 @@ int fs_ext2_blkiter_next(struct fs_ext2_blkiter *i, int *blkno)
 
 			uint32_t blk = read4le(f->buf + f->idx * 4);
 			f->idx++;
-			if (blk == 0) {
-				i->sp--;
-				continue;
-			}
 
 			if (f->depth > 0) {
+				if (blk == 0)
+					return emit_zero_run(i, f->depth, blkno);
+
 				int r = load_indirect_block(i, i->sp, blk, f->depth - 1);
 				if (r < 0)
 					return r;
@@ -311,20 +353,22 @@ int fs_ext2_blkiter_next(struct fs_ext2_blkiter *i, int *blkno)
 				continue;
 			}
 
+			i->remaining_blocks--;
 			*blkno = (int)blk;
 			return 1;
 		}
 
 		if (i->top_idx >= EXT2_N_BLOCKS)
-			return 0;
+			return -EPROTO;
 
 		int cur = i->top_idx++;
 		uint32_t blk = i->i_block[cur];
-		if (blk == 0)
-			continue;
 
 		if (cur >= EXT2_NDIR_BLOCKS) {
 			int depth = cur - EXT2_NDIR_BLOCKS;
+			if (blk == 0)
+				return emit_zero_run(i, depth + 1, blkno);
+
 			int r = load_indirect_block(i, 0, blk, depth);
 			if (r < 0)
 				return r;
@@ -332,6 +376,7 @@ int fs_ext2_blkiter_next(struct fs_ext2_blkiter *i, int *blkno)
 			continue;
 		}
 
+		i->remaining_blocks--;
 		*blkno = (int)blk;
 		return 1;
 	}

@@ -25,8 +25,9 @@ void fs_ext2_fs_free(struct fs_ext2_fs *fs);
 
 /**
    Allocate and initialise an iterator over blocks of an inode @ino.
-   The inode data is not sparse. The iterator must return block numbers
-   in the same order as they would be fetched by a sequential read.
+   The inode data may be sparse; unallocated blocks (holes) are reported
+   as block number 0. The iterator must return block numbers in the same order
+   as they would be fetched by a sequential read.
 
    Hint: you may compare your iterator with results produced by `blocks`
    command of `debugfs`.
@@ -65,7 +66,8 @@ void fs_ext2_blkiter_free(struct fs_ext2_blkiter *i);
 uint32_t fs_ext2_block_size(const struct fs_ext2_fs *fs);
 
 /**
-  Read block @blkno into @buf
+  Read block @blkno into @buf. If @blkno is 0 (a sparse hole), @buf is
+  zero-filled.
 
   Return values:
   * 0 on success
