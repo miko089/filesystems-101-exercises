@@ -240,7 +240,7 @@ int fs_ext2_read_block(const struct fs_ext2_fs *fs, int blkno, void *buf)
 			   (off_t)blk * fs->block_size);
 }
 
-int fs_ext2_blkiter_init(struct fs_ext2_blkiter **it, struct fs_ext2_fs *fs, int ino)
+static int read_inode_raw(const struct fs_ext2_fs *fs, int ino, uint8_t inode_buf[EXT2_INODE_BASE_SIZE])
 {
 	if (ino < 1 || (uint32_t)ino > fs->number_inodes)
 		return -EINVAL;
@@ -263,8 +263,33 @@ int fs_ext2_blkiter_init(struct fs_ext2_blkiter **it, struct fs_ext2_fs *fs, int
 	uint32_t offset_in_blk = (local_idx % inodes_per_block) * fs->inode_size;
 	off_t inode_off = (off_t)table_blk * fs->block_size + offset_in_blk;
 
+	return pread_exact(fs->img_fd, inode_buf, EXT2_INODE_BASE_SIZE, inode_off);
+}
+
+int fs_ext2_read_inode(const struct fs_ext2_fs *fs, int ino, struct fs_ext2_inode *inode)
+{
+	uint8_t buf[EXT2_INODE_BASE_SIZE];
+	int r = read_inode_raw(fs, ino, buf);
+	if (r < 0)
+		return r;
+
+	inode->mode = read2le(buf + 0);
+	inode->uid = read2le(buf + 2);
+	inode->size = read4le(buf + 4);
+	inode->atime = read4le(buf + 8);
+	inode->ctime = read4le(buf + 12);
+	inode->mtime = read4le(buf + 16);
+	inode->gid = read2le(buf + 24);
+	inode->links_count = read2le(buf + 26);
+	inode->blocks = read4le(buf + 28);
+	memcpy(inode->inline_data, buf + 40, sizeof(inode->inline_data));
+	return 0;
+}
+
+int fs_ext2_blkiter_init(struct fs_ext2_blkiter **it, struct fs_ext2_fs *fs, int ino)
+{
 	uint8_t inode_buf[EXT2_INODE_BASE_SIZE];
-	r = pread_exact(fs->img_fd, inode_buf, sizeof(inode_buf), inode_off);
+	int r = read_inode_raw(fs, ino, inode_buf);
 	if (r < 0)
 		return r;
 

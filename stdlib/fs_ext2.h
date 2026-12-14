@@ -5,6 +5,19 @@
 struct fs_ext2_fs;
 struct fs_ext2_blkiter;
 
+struct fs_ext2_inode {
+	uint16_t mode;
+	uint16_t uid;
+	uint16_t gid;
+	uint16_t links_count;
+	uint64_t size;
+	uint32_t atime;
+	uint32_t ctime;
+	uint32_t mtime;
+	uint32_t blocks;
+	uint8_t inline_data[60];
+};
+
 /**
    Allocate and initialise the reader of an ext2 file system. An image
    to read is open at file descriptor @fd. @fs doesn't take the ownership of @fd.
@@ -81,3 +94,5 @@ int fs_ext2_read_block(const struct fs_ext2_fs *fs, int blkno, void *buf);
   * byte size (i_size) of the inode bound to @i
 */
 uint64_t fs_ext2_blkiter_size(const struct fs_ext2_blkiter *i);
+
+int fs_ext2_read_inode(const struct fs_ext2_fs *fs, int ino, struct fs_ext2_inode *inode);
